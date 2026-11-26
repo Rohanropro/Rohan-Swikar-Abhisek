@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FLORA | Nepal Agriculture</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="portal-body">
+{% if mode == 'admin_login' or mode == 'admin_recovery' %}
+<main class="auth-shell">
+    <a class="auth-brand" href="/">🌱 FLORA</a>
+    <section class="auth-card">
+        {% if mode == 'admin_login' %}
+        <h1>Administrator sign in</h1>
+        <p>Manage crop, region, district, production and climate records.</p>
+        {% else %}
+        <h1>Administrator password recovery</h1>
+        <p>Use the recovery token configured for this installation.</p>
+        {% endif %}
+        {% if error %}<p class="form-message error-message" role="alert">{{ error }}</p>{% endif %}
+        {% if success %}<p class="form-message success-message" role="status">{{ success }}</p>{% endif %}
+        {% if mode == 'admin_login' %}
+        <form method="post" action="{{ url_for('admin_login') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label>Username<input name="username" autocomplete="username" maxlength="50" required></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+            <button type="submit">Sign in</button>
+        </form>
+        <a class="auth-secondary" href="{{ url_for('admin_recovery') }}">Forgot password?</a>
+        <p class="auth-help">The first administrator is created from the project terminal using <code>flask --app app create-admin</code>.</p>
+        {% else %}
+        {% if recovery_enabled %}
+        <form method="post" action="{{ url_for('admin_recovery') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label>Username<input name="username" autocomplete="username" maxlength="50" required></label>
+            <label>Recovery token<input name="reset_token" type="password" autocomplete="off" required></label>
+            <label>New password<input name="new_password" type="password" minlength="12" autocomplete="new-password" required></label>
+            <label>Confirm new password<input name="confirm_password" type="password" minlength="12" autocomplete="new-password" required></label>
+            <button type="submit">Update password</button>
+        </form>
+        {% else %}
+        <p class="form-message">Web recovery is disabled. Run <code>flask --app app reset-admin-password</code> in the project folder.</p>
+        {% endif %}
+        <a class="auth-secondary" href="{{ url_for('admin_login') }}">Return to sign in</a>
+        {% endif %}
+    </section>
+</main>
+{% else %}
+<main class="portal-shell">
+    <header class="portal-header">
+        <a class="auth-brand" href="/">🌱 FLORA</a>
+        <a class="portal-admin-link" href="/admin">Administrator sign in</a>
+    </header>
+    <section class="portal-hero">
+        <span class="portal-kicker">NEPAL AGRICULTURE ANALYTICS</span>
+        <h1>Understand crops, climate and regional performance.</h1>
+        <p>Explore annual crop production across Nepal's districts and ecological regions, compare climate observations, and review data-driven yield estimates.</p>
+        <div class="portal-actions">
+            <a class="portal-primary" href="/dashboard">Open public dashboard</a>
+            <a class="portal-secondary" href="/regional">Explore regional analysis</a>
+        </div>
+    </section>
+    <section class="portal-feature-grid">
+        <article><strong>Crop trends</strong><span>Follow annual production, area and yield records.</span></article>
+        <article><strong>Province and district comparison</strong><span>Filter by Koshi, Madhesh, Bagmati, Gandaki, Lumbini, Karnali and Sudurpashchim.</span></article>
+        <article><strong>Climate context</strong><span>Compare rainfall, temperature, humidity and solar radiation with recorded agricultural outcomes.</span></article>
+    </section>
+    <p class="portal-data-note">The supplied production dataset is annual. Seasonal records are not available, so this portal does not estimate or display seasonal values.</p>
+</main>
+{% endif %}
+</body>
+</html>

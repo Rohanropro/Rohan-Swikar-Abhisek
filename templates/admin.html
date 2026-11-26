@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>FLORA | Admin Data Management</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="admin-body">
+<header class="admin-topbar">
+    <a class="auth-brand" href="/">🌱 FLORA</a>
+    <div class="admin-session"><span>Signed in as <strong>{{ admin_username }}</strong></span>
+        <form method="post" action="{{ url_for('admin_logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="button-light" type="submit">Sign out</button>
+        </form>
+    </div>
+</header>
+<main class="admin-shell">
+    <section class="admin-heading">
+        <div><span class="portal-kicker">ADMINISTRATOR CONSOLE</span><h1>Data management</h1>
+            <p>Add, edit and remove records used by the public analysis pages.</p></div>
+        <a class="portal-secondary" href="/dashboard">View public dashboard</a>
+    </section>
+    <nav id="entityTabs" class="admin-tabs" aria-label="Data categories"></nav>
+    <section class="admin-card">
+        <div class="admin-card-heading"><div><h2 id="entityTitle">Loading records…</h2><p id="recordCount"></p></div>
+            <div class="admin-toolbar"><input id="recordSearch" type="search" placeholder="Search records" aria-label="Search records"><button id="newRecordButton" type="button">Add record</button></div>
+        </div>
+        <p id="adminMessage" class="admin-message" role="status"></p>
+        <div class="table-wrapper"><table class="regional-table admin-table"><thead id="recordHead"></thead><tbody id="recordBody"></tbody></table></div>
+        <div class="admin-pagination"><button id="previousPage" class="button-light" type="button">Previous</button><span id="pageStatus"></span><button id="nextPage" class="button-light" type="button">Next</button></div>
+    </section>
+</main>
+<dialog id="recordDialog" class="record-dialog">
+    <form id="recordForm" method="dialog">
+        <div class="dialog-heading"><div><span class="portal-kicker">RECORD EDITOR</span><h2 id="formTitle">Add record</h2></div><button class="dialog-close" type="button" id="closeDialog" aria-label="Close">×</button></div>
+        <div id="recordFields" class="form-grid"></div>
+        <p id="formMessage" class="form-message" role="alert"></p>
+        <div class="dialog-actions"><button class="button-light" type="button" id="cancelDialog">Cancel</button><button type="submit">Save record</button></div>
+    </form>
+</dialog>
+<script src="{{ url_for('static', filename='admin.js') }}" defer></script>
+</body>
+</html>

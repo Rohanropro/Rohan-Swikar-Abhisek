@@ -1,0 +1,1059 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>FLORA | Nepal Crop & Climate Analytics</title>
+    <meta name="description" content="Regional crop production and climate analysis across Nepal.">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    {% if page == 'regional' %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+    <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    {% endif %}
+
+    <!-- Load Chart.js only on pages that need charts -->
+<!-- Load Chart.js on all pages that need charts -->
+{% if page in ['dashboard', 'statistics', 'trends', 'comparison', 'regional', 'climate', 'prediction', 'districts'] %}
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endif %}
+</head>
+
+<body>
+
+<div class="layout">
+
+    <!-- =====================================
+         SIDEBAR
+    ====================================== -->
+
+    <aside class="sidebar">
+
+        <div class="brand">
+
+            <span class="brand-icon">🌱</span>
+
+            <div>
+                <h2>FLORA</h2>
+                <small>Agriculture Analytics</small>
+            </div>
+
+        </div>
+
+        <div class="menu-label">MAIN MENU</div>
+
+        <nav>
+
+            <a href="/dashboard"
+               class="{{ 'active' if page == 'dashboard' else '' }}">
+                ▦ Dashboard
+            </a>
+
+            <a href="/regional"
+               class="{{ 'active' if page == 'regional' else '' }}">
+                🌄 Regional Analysis
+            </a>
+
+            <a href="/trends"
+               class="{{ 'active' if page == 'trends' else '' }}">
+                ↗ Crop Trends
+            </a>
+
+            <a href="/comparison"
+               class="{{ 'active' if page == 'comparison' else '' }}">
+                ▥ Crop Comparison
+            </a>
+
+            <a href="/statistics"
+               class="{{ 'active' if page == 'statistics' else '' }}">
+                ◫ Statistics
+            </a>
+           <a href="/climate"
+   class="{{ 'active' if page == 'climate' else '' }}">
+    🌦 Climate Analysis
+</a>
+<a href="/districts"
+   class="{{ 'active' if page == 'districts' else '' }}">
+    📍 District Analysis
+</a>
+<a href="/prediction"
+   class="{{ 'active' if page == 'prediction' else '' }}">
+    🔮 Yield Prediction
+</a>
+<a href="/about" class="{{ 'active' if page == 'about' else '' }}">ⓘ Data &amp; Methods</a>
+
+        </nav>
+
+        <div class="sidebar-bottom">
+
+            <strong>NEPAL AGRICULTURE</strong>
+
+            <span>Trends · Analysis · Better Tomorrow</span>
+
+        </div>
+
+    </aside>
+
+
+    <!-- =====================================
+         MAIN CONTENT
+    ====================================== -->
+
+    <main class="main-content">
+
+        <!-- HEADER -->
+
+        <header class="topbar">
+
+            <div>
+
+                <h1>
+                    NEPAL CROP PRODUCTION & ENVIRONMENTAL ANALYSIS
+                </h1>
+
+                <p>Trends · Analysis · Better Tomorrow</p>
+
+            </div>
+
+            <div class="topbar-actions">
+                <div class="global-search-wrap">
+                    <input id="globalSearch" type="search" placeholder="Search crop, district or province" aria-label="Search project data" autocomplete="off">
+                    <div id="searchResults" class="search-results" hidden></div>
+                </div>
+                <a class="admin-shortcut" href="/admin">Admin sign in</a>
+                <div class="live-status"><span class="status-dot"></span>Live Database</div>
+            </div>
+
+        </header>
+
+
+        <!-- =====================================
+             1. DASHBOARD PAGE
+        ====================================== -->
+
+        {% if page == 'dashboard' %}
+
+        <section class="welcome">
+
+            <h2>Agricultural Overview</h2>
+
+            <p>
+                Explore crop production, cultivated land
+                and agricultural performance across Nepal.
+            </p>
+
+        </section>
+
+
+        <section class="stats-grid">
+
+            <div class="stat-card">
+
+                <span>Cumulative Production</span>
+
+                <h2 id="totalProduction">Loading...</h2>
+
+                <small>Tonnes · All recorded years</small>
+
+            </div>
+
+
+            <div class="stat-card">
+
+                <span>Cumulative Cultivated Area</span>
+
+                <h2 id="totalArea">Loading...</h2>
+
+                <small>Hectares · Sum of records</small>
+
+            </div>
+
+
+            <div class="stat-card">
+
+                <span>Total Crops</span>
+
+                <h2 id="totalCrops">Loading...</h2>
+
+                <small>Recorded crop varieties</small>
+
+            </div>
+
+
+            <div class="stat-card">
+
+                <span>Total Districts</span>
+
+                <h2 id="totalDistricts">Loading...</h2>
+
+                <small>Districts with production records</small>
+
+            </div>
+
+        </section>
+
+        <section class="quick-grid">
+            <a class="quick-card" href="/regional">
+                <span class="quick-icon">⌁</span>
+                <strong>Regional Analysis</strong>
+                <small>Compare agricultural performance across Himal, Pahad and Tarai.</small>
+                <em>Explore regions →</em>
+            </a>
+            <a class="quick-card" href="/trends">
+                <span class="quick-icon">↗</span>
+                <strong>Crop Trends</strong>
+                <small>Track production changes across the recorded agricultural years.</small>
+                <em>View trends →</em>
+            </a>
+            <a class="quick-card" href="/climate">
+                <span class="quick-icon">☼</span>
+                <strong>Climate Analysis</strong>
+                <small>Explore rainfall and temperature observations across Nepal.</small>
+                <em>Explore climate →</em>
+            </a>
+            <a class="quick-card" href="/prediction">
+                <span class="quick-icon">⌁</span>
+                <strong>Yield Prediction</strong>
+                <small>Review an annual yield estimate using matched climate observations.</small>
+                <em>Open prediction →</em>
+            </a>
+            <a class="quick-card" href="/about">
+                <span class="quick-icon">ⓘ</span>
+                <strong>Data &amp; Methods</strong>
+                <small>See how crop yield, climate comparisons, and predictions are calculated.</small>
+                <em>View methods →</em>
+            </a>
+        </section>
+
+        <section class="chart-card">
+            <div class="section-heading"><div><h2>Explore the data</h2><p>Choose annual crop and location records.</p></div></div>
+            <div class="dashboard-filters">
+                <select id="dashboardCropFilter" aria-label="Crop"><option value="">All Crops</option></select>
+                <select id="dashboardYearFilter" aria-label="Production year"><option value="">All Years</option></select>
+                <select id="dashboardRegionFilter" aria-label="Ecological region"><option value="">All Ecological Regions</option></select>
+                <select id="dashboardProvinceFilter" aria-label="Province"><option value="">All Provinces</option></select>
+                <select id="dashboardDistrictFilter" aria-label="District"><option value="">All Districts</option></select>
+                <button type="button" id="dashboardReset">Reset filters</button>
+            </div>
+        </section>
+        <section class="chart-card">
+            <div class="section-heading"><div><h2>Filtered annual production</h2><p>Production totals for the selected crop, year and location.</p></div><label class="chart-view-control">View <select id="dashboardTrendScale" aria-label="Dashboard chart view"><option value="actual">Actual values</option><option value="indexed">Relative index (first non-zero year = 100)</option></select></label></div>
+            <div class="chart-container"><canvas id="dashboardTrendChart"></canvas></div>
+        </section>
+        <section class="chart-card">
+            <div class="section-heading"><div><h2>Latest production records</h2><p>The most recently recorded annual observations.</p></div></div>
+            <div class="table-wrapper"><table class="regional-table"><thead><tr><th>Year</th><th>Crop</th><th>District</th><th>Area (ha)</th><th>Production (t)</th><th>Yield (kg/ha)</th></tr></thead><tbody id="recentRecordsBody"><tr><td colspan="6">Loading records…</td></tr></tbody></table></div>
+        </section>
+
+        {% endif %}
+
+
+        <!-- =====================================
+             2. REGIONAL ANALYSIS PAGE
+        ====================================== -->
+
+        {% if page == 'regional' %}
+
+        <section class="welcome">
+
+            <h2>Nepal Regional Agricultural Analysis</h2>
+
+            <p>
+                Explore agricultural production and
+                performance across Himal, Pahad and Tarai.
+            </p>
+
+        </section>
+
+
+        <section class="chart-card map-card">
+            <div class="section-heading">
+                <div><h2>Nepal crop production map</h2><p>Explore district production or yield. Filter by crop, year, or province; select a district for its values.</p></div>
+                <button id="mapCsvButton" type="button" class="button-light">Download map data (CSV)</button>
+            </div>
+            <div class="map-filters">
+                <select id="mapCropFilter" aria-label="Map crop"><option value="">All crops</option></select>
+                <select id="mapYearFilter" aria-label="Map year"><option value="">All years</option></select>
+                <select id="mapProvinceFilter" aria-label="Map province"><option value="">All provinces</option></select>
+                <select id="mapMetricFilter" aria-label="Map measure"><option value="production">Production (tonnes)</option><option value="yield">Yield (kg/ha)</option></select>
+            </div>
+            <p id="mapMessage" class="map-message" role="status">Loading Nepal's district map…</p>
+            <div id="nepalMap" class="nepal-map" role="region" aria-label="Interactive map of crop production by Nepal district"></div>
+            <div id="mapLegend" class="map-legend" aria-label="Map color scale"></div>
+            <p class="map-attribution">District boundaries: Open Knowledge Nepal, CC BY 4.0. <a href="https://localboundries.oknp.org/about/" target="_blank" rel="noopener">Source and license details</a>.</p>
+            <a class="map-table-link" href="/districts">Open the complete district results table →</a>
+        </section>
+
+
+        <!-- REGIONAL SUMMARY -->
+
+        <section class="stats-grid">
+
+            <div class="stat-card">
+
+                <span>Total Production</span>
+
+                <h2 id="regionalProduction">Loading...</h2>
+
+                <small>Tonnes</small>
+
+            </div>
+
+
+            <div class="stat-card">
+
+                <span>Cultivated Area</span>
+
+                <h2 id="regionalArea">Loading...</h2>
+
+                <small>Hectares</small>
+
+            </div>
+
+
+            <div class="stat-card">
+
+                <span>Total Regions</span>
+
+                <h2 id="regionalCount">Loading...</h2>
+
+                <small>Ecological regions</small>
+
+            </div>
+
+
+            <div class="stat-card">
+
+                <span>Total Districts</span>
+
+                <h2 id="regionalDistricts">Loading...</h2>
+
+                <small>Across Nepal</small>
+
+            </div>
+
+        </section>
+
+
+        <!-- REGIONAL CHART -->
+
+        <section class="chart-card">
+
+            <div class="section-heading">
+
+                <div>
+
+                    <h2>Regional Production Comparison</h2>
+
+                    <p>
+                        Production distribution across Nepal
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <div class="chart-container">
+
+                <canvas id="regionalChart"></canvas>
+
+            </div>
+
+        </section>
+
+
+        <!-- REGIONAL DATA TABLE -->
+
+        <section class="chart-card">
+
+            <div class="section-heading">
+
+                <div>
+
+                    <h2>Regional Agricultural Statistics</h2>
+
+                    <p>
+                        Detailed comparison of ecological regions
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <div class="table-wrapper">
+
+                <table class="regional-table">
+
+                    <thead>
+
+                        <tr>
+
+                            <th>Region</th>
+
+                            <th>Districts</th>
+
+                            <th>Crops</th>
+
+                            <th>Production (Tonnes)</th>
+
+                            <th>Area (Hectares)</th>
+
+                            <th>Yield (kg/ha)</th>
+
+                        </tr>
+
+                    </thead>
+
+
+                    <tbody id="regionalTableBody">
+
+                        <tr>
+
+                            <td colspan="6">
+                                Loading regional data...
+                            </td>
+
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <section class="chart-card">
+            <div class="section-heading"><div><h2>Province comparison</h2><p>Compare crop production and yield across the seven provinces.</p></div></div>
+            <div class="chart-container"><canvas id="provinceChart"></canvas></div>
+            <div class="table-wrapper"><table class="regional-table"><thead><tr><th>Province</th><th>Districts</th><th>Crops</th><th>Production (tonnes)</th><th>Area (ha)</th><th>Yield (kg/ha)</th></tr></thead><tbody id="provinceTableBody"><tr><td colspan="6">Loading province data…</td></tr></tbody></table></div>
+        </section>
+        {% endif %}
+
+
+        <!-- =====================================
+             3. CROP TRENDS PAGE
+        ====================================== -->
+
+        {% if page == 'trends' %}
+
+        <section class="welcome">
+
+            <h2>Crop Production Trends</h2>
+
+            <p>
+                Explore annual agricultural production in Nepal.
+            </p>
+
+        </section>
+
+
+        <section class="chart-card">
+
+            <div class="section-heading">
+
+                <div>
+
+                    <h2>Annual Production Trends</h2>
+
+                    <p>Production by selected crop</p>
+
+                </div>
+
+
+                <select id="cropFilter">
+
+                    <option value="">All Crops</option>
+
+                </select>
+                <select id="trendRegionFilter"><option value="">All Ecological Regions</option></select>
+                <select id="trendProvinceFilter"><option value="">All Provinces</option></select>
+                <select id="trendDistrictFilter"><option value="">All Districts</option></select>
+                <select id="trendStartYear"><option value="">From first year</option></select>
+                <select id="trendEndYear"><option value="">Through latest year</option></select>
+                <label class="chart-view-control">View <select id="trendScale" aria-label="Production trend chart view"><option value="actual">Actual values</option><option value="indexed">Relative index (first non-zero year = 100)</option></select></label>
+
+            </div>
+
+
+            <div class="chart-container">
+
+                <canvas id="productionChart"></canvas>
+
+            </div>
+
+        </section>
+
+        {% endif %}
+
+
+        <!-- =====================================
+             4. CROP COMPARISON PAGE
+        ====================================== -->
+
+        {% if page == 'comparison' %}
+
+        <section class="welcome">
+
+            <h2>Crop Production Comparison</h2>
+
+            <p>
+                Compare agricultural production across different crops.
+            </p>
+
+        </section>
+
+
+        <section class="chart-card">
+
+            <div class="section-heading">
+
+                <div>
+
+                    <h2>Production by Crop</h2>
+
+                    <p>Compare annual crop production by ecological region, province and district</p>
+
+                </div>
+
+
+                <select id="yearFilter" aria-label="Production year">
+
+                    <option value="">All Years</option>
+
+                </select>
+
+                <select id="regionFilter" aria-label="Ecological region">
+
+                    <option value="">All Regions</option>
+
+                </select>
+                <select id="provinceFilter" aria-label="Province"><option value="">All Provinces</option></select>
+                <select id="comparisonDistrictFilter" aria-label="District"><option value="">All Districts</option></select>
+                <select id="comparisonMetric" aria-label="Comparison metric"><option value="production">Production (tonnes)</option><option value="yield">Yield (kg/ha)</option></select>
+                <button id="comparisonCsvButton" type="button" class="button-light">Download CSV</button>
+
+            </div>
+
+
+            <div class="chart-container">
+
+                <canvas id="cropChart"></canvas>
+
+            </div>
+            <div class="table-wrapper"><table class="regional-table"><thead><tr><th>Crop</th><th>Production (tonnes)</th><th>Area (ha)</th><th>Yield (kg/ha)</th></tr></thead><tbody id="comparisonTableBody"><tr><td colspan="4">Loading crop data…</td></tr></tbody></table></div>
+
+        </section>
+
+        {% endif %}
+
+
+        <!-- =====================================
+             5. STATISTICS PAGE
+        ====================================== -->
+
+        {% if page == 'statistics' %}
+
+<section class="welcome">
+    <h2>Agricultural Statistics</h2>
+    <p>
+        Detailed statistical overview of Nepal's agricultural
+        production, cultivated land and crop distribution.
+    </p>
+</section>
+
+<!-- STATISTICS SUMMARY -->
+
+<section class="stats-grid">
+
+    <div class="stat-card">
+        <span>Cumulative Production</span>
+        <h2 id="totalProduction">Loading...</h2>
+        <small>Tonnes · All recorded years</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Cumulative Cultivated Area</span>
+        <h2 id="totalArea">Loading...</h2>
+        <small>Hectares · All recorded years</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Total Crops</span>
+        <h2 id="totalCrops">Loading...</h2>
+        <small>Recorded crop varieties</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Total Districts</span>
+        <h2 id="totalDistricts">Loading...</h2>
+        <small>Districts with production records</small>
+    </div>
+
+</section>
+
+<!-- ANNUAL PRODUCTION STATISTICS -->
+
+<section class="chart-card">
+
+    <div class="section-heading">
+        <div>
+            <h2>Annual Agricultural Production</h2>
+            <p>Combined crop production across recorded years</p>
+        </div>
+        <label class="chart-view-control">View <select id="statisticsTrendScale" aria-label="Statistics trend chart view"><option value="actual">Actual values</option><option value="indexed">Relative index (first non-zero year = 100)</option></select></label>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="statisticsTrendChart"></canvas>
+    </div>
+
+</section>
+
+<!-- CROP DISTRIBUTION -->
+
+<section class="chart-card">
+
+    <div class="section-heading">
+        <div>
+            <h2>Crop Production Distribution</h2>
+            <p>Production comparison across recorded crop varieties</p>
+        </div>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="statisticsCropChart"></canvas>
+    </div>
+
+</section>
+
+{% endif %}
+
+
+<!-- =====================================
+     6. DISTRICT ANALYSIS PAGE
+====================================== -->
+
+{% if page == 'districts' %}
+
+<section class="welcome">
+    <h2>Nepal District Agricultural Analysis</h2>
+    <p>
+        Explore crop production and agricultural
+        performance across Nepal's districts.
+    </p>
+</section>
+
+<!-- FILTERS -->
+
+<section class="chart-card">
+    <div class="section-heading">
+        <div>
+            <h2>Analysis Filters</h2>
+            <p>Filter annual records by crop, year, region, province and district</p>
+        </div>
+
+        <div class="district-filters">
+            <select id="districtCropFilter">
+                <option value="">All Crops</option>
+            </select>
+
+            <select id="districtYearFilter">
+                <option value="">All Years</option>
+            </select>
+            <select id="districtRegionFilter"><option value="">All Ecological Regions</option></select>
+            <select id="districtProvinceFilter"><option value="">All Provinces</option></select>
+            <select id="districtSelectFilter"><option value="">All Districts</option></select>
+            <button type="button" id="districtResetButton">Reset filters</button>
+            <button type="button" id="districtCsvButton" class="button-light">Download CSV</button>
+        </div>
+        <p id="districtMessage" class="admin-message" role="status"></p>
+    </div>
+</section>
+
+<!-- DISTRICT SUMMARY -->
+
+<section class="stats-grid">
+
+    <div class="stat-card">
+        <span>Districts Displayed</span>
+        <h2 id="districtCount">Loading...</h2>
+        <small>Districts in Nepal</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Total Production</span>
+        <h2 id="districtProduction">Loading...</h2>
+        <small>Tonnes</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Cultivated Area</span>
+        <h2 id="districtArea">Loading...</h2>
+        <small>Hectares</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Average District Yield</span>
+        <h2 id="districtYield">Loading...</h2>
+        <small>kg per hectare</small>
+    </div>
+
+</section>
+
+<!-- DISTRICT CHART -->
+
+<section class="chart-card">
+    <div class="section-heading">
+        <div>
+            <h2>District Production Ranking</h2>
+            <p>District-wise agricultural production</p>
+        </div>
+    </div>
+
+    <div class="chart-container district-chart">
+        <canvas id="districtChart"></canvas>
+    </div>
+</section>
+
+<!-- DISTRICT TABLE -->
+
+<section class="chart-card">
+    <div class="section-heading">
+        <div>
+            <h2>District Agricultural Records</h2>
+            <p>Detailed district-level production statistics</p>
+        </div>
+    </div>
+
+    <div class="table-wrapper">
+        <table class="regional-table">
+            <thead>
+                <tr>
+                    <th>Rank</th>
+                    <th>District</th>
+                    <th>Province</th>
+                    <th>Region</th>
+                    <th>Crops</th>
+                    <th>Production (Tonnes)</th>
+                    <th>Area (Hectares)</th>
+                    <th>Yield (kg/ha)</th>
+                </tr>
+            </thead>
+
+            <tbody id="districtTableBody">
+                <tr>
+                    <td colspan="8">Loading district data...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{% endif %}
+<!-- =====================================
+     YIELD PREDICTION PAGE
+====================================== -->
+
+{% if page == 'prediction' %}
+
+<section class="welcome">
+    <h2>Crop Yield Prediction</h2>
+    <p>
+        Explore historical crop yields and estimate
+        the next year's yield using recorded agricultural data.
+    </p>
+</section>
+
+<section class="chart-card">
+    <div class="section-heading">
+        <div>
+            <h2>Prediction Filters</h2>
+            <p>Set the location and optional future weather assumptions for an annual estimate</p>
+        </div>
+    </div>
+
+    <div class="prediction-filters">
+        <select id="predictionCrop">
+            <option value="">Select Crop</option>
+        </select>
+
+        <select id="predictionRegion">
+            <option value="">All Regions</option>
+        </select>
+        <select id="predictionProvince"><option value="">All Provinces</option></select>
+        <select id="predictionDistrict"><option value="">All Districts</option></select>
+        <label>Expected annual rainfall (mm)<input id="expectedRainfall" type="number" min="0" step="any" placeholder="Use recent average"></label>
+        <label>Expected mean temperature (°C)<input id="expectedTemperature" type="number" min="-50" max="60" step="any" placeholder="Use recent average"></label>
+
+        <button id="predictionButton" type="button">
+            Generate Prediction
+        </button>
+    </div>
+</section>
+
+<section class="stats-grid">
+    <div class="stat-card">
+        <span>Predicted Yield</span>
+        <h2 id="predictedYield">--</h2>
+        <small id="predictedYear">Next year</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Latest Recorded Yield</span>
+        <h2 id="latestYield">--</h2>
+        <small>Kg per hectare</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Expected Change</span>
+        <h2 id="yieldChange">--</h2>
+        <small>Compared with latest year</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Historical Trend</span>
+        <h2 id="yieldTrend">--</h2>
+        <small>Based on recorded yields</small>
+    </div>
+</section>
+
+<section class="chart-card">
+    <div class="section-heading">
+        <div>
+            <h2>Historical Yield and Prediction</h2>
+            <p>Yield measured in kilograms per hectare</p>
+        </div>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="predictionChart"></canvas>
+    </div>
+
+    <p class="data-note">This is a basic estimate fitted to annual yield, rainfall and mean temperature records. Blank weather assumptions use the latest three matched annual observations.</p>
+    <p id="predictionMessage" class="prediction-message">
+        Select a crop to generate a prediction.
+    </p>
+</section>
+
+{% endif %}
+<!-- =====================================
+     CLIMATE ANALYSIS PAGE
+====================================== -->
+
+{% if page == 'climate' %}
+
+<section class="welcome">
+
+    <h2>Nepal Climate Analysis</h2>
+
+    <p>
+        Explore annual rainfall, temperature, humidity and solar radiation across Nepal's ecological regions.
+    </p>
+    <p class="data-note">
+        Climate values are calculated from monthly observations. Annual rainfall is summed by district and year; temperature is averaged. Bara has no climate observations in the supplied dataset.
+    </p>
+
+</section>
+
+
+<!-- CLIMATE SUMMARY -->
+
+<section class="chart-card">
+    <div class="section-heading"><div><h2>Climate and production comparison</h2><p>Compare annual yield with matching climate observations by location.</p></div><label class="chart-view-control">View <select id="environmentTrendScale" aria-label="Climate and production chart view"><option value="actual">Actual values</option><option value="indexed">Relative index (first non-zero year = 100)</option></select></label></div>
+    <div class="dashboard-filters climate-filters">
+        <select id="environmentCrop"><option value="">All Crops</option></select>
+        <select id="environmentYear"><option value="">All Years</option></select>
+        <select id="environmentRegion"><option value="">All Ecological Regions</option></select>
+        <select id="environmentProvince"><option value="">All Provinces</option></select>
+        <select id="environmentDistrict"><option value="">All Districts</option></select>
+        <button id="environmentCsvButton" type="button" class="button-light">Download CSV</button>
+    </div>
+    <div class="chart-container"><canvas id="environmentYieldChart"></canvas></div>
+    <div class="table-wrapper"><table class="regional-table"><thead><tr><th>Year (BS)</th><th>Yield (kg/ha)</th><th>Rainfall (mm/year)</th><th>Mean temperature (°C)</th><th>Humidity (%)</th><th>Solar radiation</th></tr></thead><tbody id="environmentYieldBody"><tr><td colspan="6">Loading matched annual records…</td></tr></tbody></table></div>
+</section>
+
+<section class="stats-grid">
+
+    <div class="stat-card">
+        <span>Climate Records</span>
+        <h2 id="climateRecords">Loading...</h2>
+        <small>Recorded observations</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Average Monthly Rainfall</span>
+        <h2 id="climateRainfall">Loading...</h2>
+        <small>Millimetres</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Average Temperature</span>
+        <h2 id="climateTemperature">Loading...</h2>
+        <small>Degrees Celsius</small>
+    </div>
+
+    <div class="stat-card">
+        <span>Districts Covered</span>
+        <h2 id="climateDistricts">Loading...</h2>
+        <small>With climate records</small>
+    </div>
+    <div class="stat-card"><span>Average Humidity</span><h2 id="climateHumidity">Loading...</h2><small>Percent · Monthly observations</small></div>
+    <div class="stat-card"><span>Solar Radiation</span><h2 id="climateSolar">Loading...</h2><small>Average monthly value</small></div>
+
+</section>
+
+
+<!-- YEARLY RAINFALL CHART -->
+
+<section class="chart-card">
+
+    <div class="section-heading">
+        <div>
+            <h2>Annual Rainfall Trends</h2>
+            <p>Average recorded rainfall by year. This view setting applies to rainfall, temperature, humidity and solar trends.</p>
+        </div>
+        <label class="chart-view-control">View <select id="climateTrendScale" aria-label="Climate trend chart view"><option value="actual">Actual values</option><option value="indexed">Relative index (first non-zero year = 100)</option></select></label>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="climateRainfallChart"></canvas>
+    </div>
+
+</section>
+
+
+<!-- YEARLY TEMPERATURE CHART -->
+
+<section class="chart-card">
+
+    <div class="section-heading">
+        <div>
+            <h2>Annual Temperature Trends</h2>
+            <p>Average recorded temperature by year</p>
+        </div>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="climateTemperatureChart"></canvas>
+    </div>
+
+</section>
+
+
+<section class="chart-card"><div class="section-heading"><div><h2>Annual Humidity Trends</h2><p>Average relative humidity by year.</p></div></div><div class="chart-container"><canvas id="climateHumidityChart"></canvas></div></section>
+<section class="chart-card"><div class="section-heading"><div><h2>Annual Solar Radiation</h2><p>Average solar radiation by year.</p></div></div><div class="chart-container"><canvas id="climateSolarChart"></canvas></div></section>
+
+
+<!-- REGIONAL CLIMATE COMPARISON -->
+
+<section class="chart-card">
+
+    <div class="section-heading">
+        <div>
+            <h2>Regional Climate Comparison</h2>
+            <p>Rainfall and temperature across ecological regions</p>
+        </div>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="climateRegionChart"></canvas>
+    </div>
+
+</section>
+
+
+<!-- REGIONAL CLIMATE TABLE -->
+
+<section class="chart-card">
+
+    <div class="section-heading">
+        <div>
+            <h2>Regional Climate Statistics</h2>
+            <p>Detailed climate information by region</p>
+        </div>
+    </div>
+
+    <div class="table-wrapper">
+
+        <table class="regional-table">
+
+            <thead>
+                <tr>
+                    <th>Region</th>
+                    <th>Districts</th>
+                    <th>Records</th>
+                    <th>Average Annual Rainfall (mm)</th>
+                    <th>Average Temperature (°C)</th>
+                    <th>Average Humidity (%)</th>
+                    <th>Solar Radiation</th>
+                </tr>
+            </thead>
+
+            <tbody id="climateTableBody">
+                <tr>
+                    <td colspan="7">Loading climate data...</td>
+                </tr>
+            </tbody>
+
+        </table>
+
+    </div>
+
+</section>
+
+{% endif %}
+
+{% if page == 'about' %}
+<section class="welcome"><h2>Data and methods</h2><p>How FLORA prepares and displays the supplied agriculture and climate records.</p></section>
+<section class="methods-grid">
+    <article class="methods-card"><span class="portal-kicker">PRODUCTION</span><h3>Annual crop records</h3><p>Production is shown in metric tonnes and cultivated area in hectares. Yield is calculated as production × 1,000 ÷ cultivated area and displayed in kg/ha.</p></article>
+    <article class="methods-card"><span class="portal-kicker">CLIMATE</span><h3>Monthly to annual</h3><p>Annual rainfall is the sum of monthly rainfall for a district and year. Temperature, humidity, and solar radiation are averages of the available monthly observations.</p></article>
+    <article class="methods-card"><span class="portal-kicker">TREND VIEW</span><h3>Actual values or relative movement</h3><p>Trend charts can show original units or an index where the first non-zero year is 100. The index makes year-to-year movement easier to compare when raw totals vary widely; switch back to actual values to read totals.</p></article>
+    <article class="methods-card"><span class="portal-kicker">MATCHING</span><h3>Same district and year</h3><p>Environmental comparisons match crop and climate records by district and Nepali calendar year. Districts or years without matching climate values are excluded from that comparison.</p></article>
+    <article class="methods-card"><span class="portal-kicker">PREDICTION</span><h3>Basic estimate</h3><p>The estimate uses linear regression on historical annual yield, rainfall, and mean temperature. Blank future-weather inputs use the latest three matched years. It is exploratory, not a validated forecast.</p></article>
+    <article class="methods-card"><span class="portal-kicker">COVERAGE</span><h3>Known data limits</h3><p>The supplied production records are annual and have no season field. Seasonal analysis is unavailable. The supplied climate data has no records for Bara.</p></article>
+    <article class="methods-card"><span class="portal-kicker">GEOGRAPHY</span><h3>District and province map</h3><p>Province assignments follow the Government of Nepal National Statistics Office Population Atlas of Nepal (2021). District boundaries are provided by Open Knowledge Nepal under CC BY 4.0.</p></article>
+</section>
+{% endif %}
+
+        <!-- =====================================
+             FOOTER
+        ====================================== -->
+
+        <footer>
+
+            Nepal Crop Production Trend Analysis System
+
+            <br>
+
+            Academic Project · Flora
+
+        </footer>
+
+    </main>
+
+</div>
+
+
+<!-- =====================================
+     JAVASCRIPT INITIALIZATION
+====================================== -->
+
+<script>
+    const currentPage = JSON.parse(`{{ page | tojson }}`);
+</script>
+
+<script src="{{ url_for('static', filename='script.js') }}" defer></script>
+
+</body>
+</html>

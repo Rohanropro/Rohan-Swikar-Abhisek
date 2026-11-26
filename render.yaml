@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: flora-nepal-analytics
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /api/health
+    envVars:
+      - key: DB_BACKEND
+        value: sqlite
+      - key: FLORA_SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: true
