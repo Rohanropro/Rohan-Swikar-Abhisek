@@ -1,6 +1,9 @@
 """Small, idempotent schema upgrades for existing Flora databases."""
 
+import csv
+import math
 import sqlite3
+from pathlib import Path
 
 
 # District assignments follow the Government of Nepal, National Statistics
@@ -97,6 +100,101 @@ DISTRICT_PROVINCES = {
 
 PROVINCE_ID_BY_NAME = {name: province_id for province_id, name in PROVINCES}
 
+CLIMATE_FIELDS = (
+    "Mean_Temp", "Max_Temp", "Min_Temp", "Total_Rainfall",
+    "Mean_Humidity", "Total_Solar_Rad",
+)
+CLIMATE_CSV_HEADERS = (
+    "District", "Ecological_Zone", "Year_BS", "Year_AD", "Month",
+    *CLIMATE_FIELDS,
+)
+
+
+def _bara_climate_rows(region_name):
+    """Read and validate the supplied Bara monthly observations."""
+    source_path = Path(__file__).with_name("Bara_Climate_132_Rows.csv")
+    with source_path.open("r", encoding="utf-8-sig", newline="") as source:
+        reader = csv.DictReader(source)
+        if tuple(reader.fieldnames or ()) != CLIMATE_CSV_HEADERS:
+            raise ValueError("Bara climate CSV headers do not match the expected format.")
+        source_rows = list(reader)
+
+    if len(source_rows) != 132:
+        raise ValueError(f"Expected 132 Bara climate rows; found {len(source_rows)}.")
+
+    rows = []
+    seen = set()
+    region_aliases = {"terai": "tarai"}
+    expected_region = region_aliases.get(region_name.strip().casefold(), region_name.strip().casefold())
+    for row_number, source_row in enumerate(source_rows, start=2):
+        supplied_region = source_row["Ecological_Zone"].strip().casefold()
+        supplied_region = region_aliases.get(supplied_region, supplied_region)
+        if (source_row["District"].strip().casefold() != "bara" or
+                supplied_region != expected_region):
+            raise ValueError(f"Unexpected district or ecological region on CSV row {row_number}.")
+        try:
+            year_bs = int(source_row["Year_BS"])
+            year_ad = int(source_row["Year_AD"])
+            month = int(source_row["Month"])
+            if year_bs < 1 or year_ad < 1 or month < 1 or month > 12:
+                raise ValueError
+            values = []
+            for field in CLIMATE_FIELDS:
+                raw_value = source_row[field].strip()
+                numeric_value = float(raw_value)
+                if not math.isfinite(numeric_value):
+                    raise ValueError
+                values.append(raw_value)
+        except (AttributeError, TypeError, ValueError):
+            raise ValueError(f"Invalid climate values on CSV row {row_number}.") from None
+
+        key = (year_bs, month)
+        if key in seen:
+            raise ValueError(f"Duplicate Bara climate year/month on CSV row {row_number}.")
+        seen.add(key)
+        rows.append((year_bs, year_ad, month, *values))
+    return rows
+
+
+def _append_bara_climate_rows(connection, placeholder, cursor=None):
+    """Append missing Bara keys while leaving all existing climate rows intact."""
+    execute = cursor.execute if cursor is not None else connection.execute
+    district = execute(
+        "SELECT d.district_id,r.region_name FROM district d "
+        "JOIN ecologicalregion r ON r.region_id=d.region_id "
+        "WHERE LOWER(d.district_name)=LOWER(?)" if placeholder == "?" else
+        "SELECT d.district_id,r.region_name FROM district d "
+        "JOIN ecologicalregion r ON r.region_id=d.region_id "
+        "WHERE LOWER(d.district_name)=LOWER(%s)",
+        ("Bara",),
+    ).fetchone()
+    if not district:
+        raise ValueError("The existing Bara district record was not found.")
+    district_id, region_name = district[0], district[1]
+    incoming_rows = _bara_climate_rows(region_name)
+
+    existing = execute(
+        "SELECT year_bs,month FROM climaterecord WHERE district_id=" + placeholder,
+        (district_id,),
+    ).fetchall()
+    existing_keys = {(int(row[0]), int(row[1])) for row in existing}
+    missing_rows = [
+        row for row in incoming_rows if (row[0], row[2]) not in existing_keys
+    ]
+    if missing_rows:
+        sql = (
+            "INSERT INTO climaterecord "
+            "(district_id,year_bs,year_ad,month,mean_temp,max_temp,min_temp,"
+            "total_rainfall,mean_humidity,total_solar_rad) VALUES (" +
+            ",".join([placeholder] * 10) + ")"
+        )
+        values = [(district_id, *row) for row in missing_rows]
+        if cursor is not None:
+            cursor.executemany(sql, values)
+        else:
+            connection.executemany(sql, values)
+    return len(missing_rows)
+
 
 def migrate_sqlite(connection):
     """Add province relationships and supporting indexes to a SQLite copy."""
@@ -155,6 +253,7 @@ def migrate_sqlite(connection):
         WHEN EXISTS (SELECT 1 FROM district WHERE province_id=OLD.province_id)
         BEGIN SELECT RAISE(ABORT, 'province is used by a district'); END;
     """)
+    _append_bara_climate_rows(connection, "?")
     connection.commit()
 
 
@@ -250,5 +349,7 @@ def migrate_mysql(connection):
                 "ALTER TABLE climaterecord ADD INDEX idx_climate_district_year "
                 "(district_id, year_bs)"
             )
+        _append_bara_climate_rows(connection, "%s", cursor=cursor)
+        connection.commit()
     finally:
         cursor.close()
