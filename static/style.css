@@ -671,6 +671,7 @@ body {
 .main-content { padding: 30px clamp(18px, 3vw, 42px) 24px; min-width: 0; }
 .topbar {
     display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 8px; z-index: 40;
     gap: 20px; padding: 22px 26px; margin-bottom: 26px;
     background: var(--white); border: 1px solid var(--line);
     border-radius: 18px; box-shadow: var(--shadow);
@@ -715,7 +716,7 @@ body {
 }
 .section-heading {
     display: flex; justify-content: space-between; align-items: center;
-    gap: 16px; margin-bottom: 18px;
+    gap: 16px; margin-bottom: 18px; flex-wrap: wrap;
 }
 .section-heading h2 { color: var(--forest); font-size: 16px; font-weight: 800; }
 .section-heading p { color: var(--muted); font-size: 11px; margin-top: 5px; }
@@ -816,6 +817,14 @@ footer {
 .dashboard-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .dashboard-filters select { flex: 1 1 170px; }
 .climate-filters { margin-bottom: 16px; }
+.filter-control { display: flex; flex: 1 1 145px; min-width: 132px; flex-direction: column; gap: 5px; color: var(--muted); font-size: 10px; font-weight: 800; }
+.filter-control select, .filter-control input { width: 100%; }
+.trend-filters, .comparison-filters { flex: 1 1 100%; justify-content: flex-start; }
+.year-search { flex-basis: 160px; }
+.climate-trend-tools { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; }
+.climate-trend-tools .year-search { flex: 0 1 175px; }
+.filter-message { margin: 0 0 14px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.coverage-grid .stat-card h2 { font-size: clamp(19px, 1.8vw, 26px); }
 .prediction-filters label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 700; }
 .prediction-filters label input { min-width: 165px; }
 
@@ -900,6 +909,7 @@ footer {
 .map-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 0 12px; }
 .map-filters select { min-width: 165px; flex: 1 1 165px; }
 .map-message { min-height: 20px; margin: 8px 0; color: var(--muted); font-size: 11px; }
+.map-results-heading { margin: 18px 0 10px; color: var(--forest); font-size: 14px; }
 .nepal-map { width: 100%; height: min(66vh, 590px); min-height: 380px; border-radius: 13px; overflow: hidden; background: #f4f8f4; border: 1px solid var(--line); }
 .nepal-map .leaflet-interactive { transition: fill 120ms ease, stroke 120ms ease; }
 .nepal-map .leaflet-interactive:focus { outline: 3px solid #173f2b; outline-offset: 1px; }

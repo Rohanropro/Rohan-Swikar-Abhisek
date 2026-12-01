@@ -11,8 +11,7 @@ const charts = {
     production: null,
     crops: null,
     regional: null,
-    statisticsTrend: null,
-    statisticsCrops: null,
+    dataCoverage: null,
     district: null,
     prediction: null ,
     climateRainfall: null,
@@ -29,6 +28,8 @@ let nepalDistrictLayer = null;
 let nepalDistrictRows = new Map();
 let nepalMetric = "production";
 let nepalThresholds = [0, 0, 0, 0];
+let analyticsFilters = null;
+let mapRefreshSequence = 0;
 
 // =====================================
 // HELPER FUNCTIONS
@@ -67,6 +68,93 @@ function fillSelect(id, rows, labelField, valueField, emptyLabel) {
     if (!select) return;
     select.replaceChildren(new Option(emptyLabel, ""));
     (rows || []).forEach(row => select.add(new Option(row[labelField], row[valueField])));
+}
+
+function fillDataList(id, rows, field) {
+    const list = document.getElementById(id);
+    if (!list) return;
+    list.replaceChildren(...(rows || []).map(row => new Option(row[field], row[field])));
+}
+
+function replaceSelectOptions(select, rows, labelField, valueField, emptyLabel, selectedValue) {
+    if (!select) return;
+    select.replaceChildren(new Option(emptyLabel, ""));
+    (rows || []).forEach(row => select.add(new Option(row[labelField], row[valueField])));
+    select.value = (rows || []).some(row => String(row[valueField]) === String(selectedValue)) ? String(selectedValue) : "";
+}
+
+function refreshLocationFilterGroup(group) {
+    if (!analyticsFilters) return;
+    const regionSelect = document.getElementById(group.region);
+    const provinceSelect = document.getElementById(group.province);
+    const districtSelect = document.getElementById(group.district);
+    if (!provinceSelect || !districtSelect) return;
+
+    const regionId = regionSelect?.value || "";
+    const selectedProvince = provinceSelect.value;
+    const selectedDistrict = districtSelect.value;
+    const allowedProvinces = analyticsFilters.provinces.filter(province =>
+        !regionId || analyticsFilters.districts.some(district =>
+            String(district.province_id) === String(province.province_id) &&
+            String(district.region_id) === String(regionId)
+        )
+    );
+    replaceSelectOptions(provinceSelect, allowedProvinces, "province_name", "province_id", "All Provinces", selectedProvince);
+
+    const provinceId = provinceSelect.value;
+    const allowedDistricts = analyticsFilters.districts.filter(district =>
+        (!regionId || String(district.region_id) === String(regionId)) &&
+        (!provinceId || String(district.province_id) === String(provinceId))
+    );
+    replaceSelectOptions(districtSelect, allowedDistricts, "district_name", "district_id", "All Districts", selectedDistrict);
+}
+
+function setupLocationFilterGroups(groups) {
+    groups.forEach(group => {
+        const regionSelect = document.getElementById(group.region);
+        const provinceSelect = document.getElementById(group.province);
+        const districtSelect = document.getElementById(group.district);
+        if (!provinceSelect || !districtSelect) return;
+        const refresh = () => refreshLocationFilterGroup(group);
+        [regionSelect, provinceSelect].filter(Boolean).forEach(select => {
+            if (select.dataset.locationCascadeBound === "true") return;
+            select.addEventListener("change", refresh);
+            select.dataset.locationCascadeBound = "true";
+        });
+        refresh();
+    });
+}
+
+function bindYearSearch(inputId, targetIds, triggerId, statusId) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const applyYear = () => {
+        const term = input.value.trim().toLowerCase();
+        if (!term) return;
+        const years = analyticsFilters?.years || [];
+        const exact = years.find(row => String(row.production_year).toLowerCase() === term);
+        const matches = exact ? [exact] : years.filter(row => String(row.production_year).toLowerCase().startsWith(term));
+        const status = document.getElementById(statusId);
+        if (matches.length !== 1) {
+            if (status) status.textContent = matches.length ? "Choose a full year from the suggestions." : "Choose a year from the listed annual records.";
+            return;
+        }
+        const year = String(matches[0].production_year);
+        targetIds.forEach(id => {
+            const select = document.getElementById(id);
+            if (select && [...select.options].some(option => option.value === year)) select.value = year;
+        });
+        input.value = "";
+        if (status) status.textContent = `Showing ${year} BS records.`;
+        document.getElementById(triggerId)?.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    input.addEventListener("change", applyYear);
+    input.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            applyYear();
+        }
+    });
 }
 
 
@@ -217,9 +305,10 @@ async function loadDashboardAnalysis() {
     }
 }
 
-async function loadProvinceAnalysis() {
+async function loadProvinceAnalysis(filters = new URLSearchParams(), requestSequence = null) {
     try {
-        const result = await fetchJSON("/api/provinces/summary");
+        const result = await fetchJSON(`/api/provinces/summary?${filters.toString()}`);
+        if (requestSequence !== null && requestSequence !== mapRefreshSequence) return;
         const rows = result.data;
         const body = document.getElementById("provinceTableBody");
         body.replaceChildren();
@@ -230,14 +319,25 @@ async function loadProvinceAnalysis() {
             });
             body.appendChild(row);
         });
+        if (!rows.length) {
+            const row = document.createElement("tr"), cell = document.createElement("td");
+            cell.colSpan = 6; cell.textContent = "No province results match these filters."; row.appendChild(cell); body.appendChild(row);
+        }
         if (charts.province) charts.province.destroy();
+        if (!rows.length) {
+            showChartError("provinceChart", "No province results match these filters.");
+            return;
+        }
         charts.province = createChart("provinceChart", {
             type: "bar", data: { labels: rows.map(row => row.province_name), datasets: [{
                 label: "Production (tonnes)", data: rows.map(row => Number(row.total_production || 0)),
                 backgroundColor: ["#216743", "#398b5d", "#57a879", "#78bd92", "#a0cfae", "#62836c", "#286146"], borderRadius: 7,
             }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } },
         });
-    } catch (error) { console.error("Province analysis error:", error); showChartError("provinceChart", "Unable to load province data."); }
+    } catch (error) {
+        if (requestSequence !== null && requestSequence !== mapRefreshSequence) return;
+        console.error("Province analysis error:", error); showChartError("provinceChart", "Unable to load province data.");
+    }
 }
 
 function normalizeGeoDistrict(value) {
@@ -277,9 +377,28 @@ function mapColor(value, thresholds) {
 
 function currentMapFilters() {
     const params = new URLSearchParams();
-    [["mapCropFilter", "crop_id"], ["mapYearFilter", "year"], ["mapProvinceFilter", "province_id"]]
+    [["mapCropFilter", "crop_id"], ["mapYearFilter", "year"], ["mapRegionFilter", "region_id"], ["mapProvinceFilter", "province_id"], ["mapDistrictFilter", "district_id"]]
         .forEach(([id, key]) => { const value = document.getElementById(id)?.value; if (value) params.set(key, value); });
     return params;
+}
+
+function updateMapResultsTable(rows) {
+    const body = document.getElementById("mapResultsBody");
+    if (!body) return;
+    body.replaceChildren();
+    if (!rows.length) {
+        const row = document.createElement("tr"), cell = document.createElement("td");
+        cell.colSpan = 7;
+        cell.textContent = "No district results match these filters.";
+        row.appendChild(cell); body.appendChild(row);
+        return;
+    }
+    rows.forEach(item => {
+        const row = document.createElement("tr");
+        [item.district_name, item.province_name, item.region_name, formatNumber(item.total_crops), formatNumber(item.total_production), formatNumber(item.total_area), formatNumber(item.weighted_yield)]
+            .forEach(value => { const cell = document.createElement("td"); cell.textContent = value ?? "—"; row.appendChild(cell); });
+        body.appendChild(row);
+    });
 }
 
 function updateMapLegend(values) {
@@ -318,22 +437,34 @@ function showMapDistrict(featureLayer) {
 }
 
 async function updateNepalMap() {
-    if (!nepalMap || !nepalDistrictLayer) return;
+    const requestSequence = ++mapRefreshSequence;
     const params = currentMapFilters();
     const metricSelect = document.getElementById("mapMetricFilter");
     nepalMetric = metricSelect?.value || "production";
     try {
-        const result = await fetchJSON(`/api/districts/analysis?${params.toString()}`);
+        const query = params.toString();
+        const [result] = await Promise.all([
+            fetchJSON(`/api/districts/analysis?${query}`),
+            loadRegionalAnalysis(params, requestSequence),
+            loadProvinceAnalysis(params, requestSequence),
+        ]);
+        if (requestSequence !== mapRefreshSequence) return;
+        updateMapResultsTable(result.data);
         nepalDistrictRows = new Map(result.data.map(row => [districtKey(row.district_name), row]));
+        if (!nepalMap || !nepalDistrictLayer) return;
+        const locationScoped = ["region_id", "province_id", "district_id"].some(key => params.has(key));
         const values = result.data.map(mapDistrictValue).filter(value => value != null && Number.isFinite(value)).sort((a, b) => a - b);
         const quantile = fraction => values.length ? values[Math.min(values.length - 1, Math.floor((values.length - 1) * fraction))] : 0;
         nepalThresholds = [0.2, 0.4, 0.6, 0.8].map(quantile);
         nepalDistrictLayer.setStyle(feature => {
             const row = nepalDistrictRows.get(districtKey(feature.properties?.DISTRICT));
-            return { color: "#ffffff", weight: 1, opacity: 1, fillColor: mapColor(mapDistrictValue(row), nepalThresholds), fillOpacity: 0.9 };
+            const hidden = locationScoped && !row;
+            return { color: hidden ? "transparent" : "#ffffff", weight: hidden ? 0 : 1, opacity: 1, fillColor: mapColor(mapDistrictValue(row), nepalThresholds), fillOpacity: hidden ? 0 : 0.9 };
         });
         updateMapLegend(values);
-        document.getElementById("mapMessage").textContent = `${result.data.length} districts shown. Gray districts have no matching production values.`;
+        document.getElementById("mapMessage").textContent = locationScoped
+            ? `${result.data.length} districts shown for the selected location and production filters.`
+            : `${result.data.length} districts shown. Gray districts have no matching production values.`;
         nepalDistrictLayer.eachLayer(layer => {
             const element = layer.getElement();
             if (!element) return;
@@ -354,7 +485,9 @@ async function updateNepalMap() {
             }
         });
     } catch (error) {
+        if (requestSequence !== mapRefreshSequence) return;
         console.error("Nepal map data error:", error);
+        updateMapResultsTable([]);
         document.getElementById("mapMessage").textContent = "Unable to load map values. The district results table remains available.";
     }
 }
@@ -364,6 +497,7 @@ async function initializeNepalMap() {
     if (!container) return;
     if (!window.L) {
         document.getElementById("mapMessage").textContent = "The map library could not load. Check your internet connection.";
+        await updateNepalMap();
         return;
     }
     try {
@@ -390,6 +524,7 @@ async function initializeNepalMap() {
     } catch (error) {
         console.error("Nepal map could not load:", error);
         document.getElementById("mapMessage").textContent = "The district map could not load. Open the district results table below instead.";
+        await updateNepalMap();
     }
 }
 
@@ -400,16 +535,28 @@ async function initializeNepalMap() {
 
 async function loadFilters() {
     const result = await fetchJSON("/api/dashboard/filters");
+    analyticsFilters = result;
     ["cropFilter", "dashboardCropFilter", "environmentCrop", "mapCropFilter"].forEach(id =>
         fillSelect(id, result.crops, "crop_name", "crop_id", "All Crops"));
-    ["yearFilter", "dashboardYearFilter", "environmentYear", "trendStartYear", "trendEndYear", "mapYearFilter"].forEach(id =>
+    ["yearFilter", "dashboardYearFilter", "environmentYear", "mapYearFilter"].forEach(id =>
         fillSelect(id, result.years, "production_year", "production_year", "All Years"));
-    ["regionFilter", "trendRegionFilter", "dashboardRegionFilter", "environmentRegion"].forEach(id =>
+    fillSelect("trendStartYear", result.years, "production_year", "production_year", "First year");
+    fillSelect("trendEndYear", result.years, "production_year", "production_year", "Latest year");
+    fillDataList("trendYearOptions", result.years, "production_year");
+    fillDataList("climateMatchYearOptions", result.years, "production_year");
+    ["regionFilter", "trendRegionFilter", "dashboardRegionFilter", "environmentRegion", "mapRegionFilter"].forEach(id =>
         fillSelect(id, result.regions, "region_name", "region_id", "All Ecological Regions"));
     ["provinceFilter", "trendProvinceFilter", "dashboardProvinceFilter", "environmentProvince", "mapProvinceFilter"].forEach(id =>
         fillSelect(id, result.provinces, "province_name", "province_id", "All Provinces"));
-    ["comparisonDistrictFilter", "trendDistrictFilter", "dashboardDistrictFilter", "environmentDistrict"].forEach(id =>
+    ["comparisonDistrictFilter", "trendDistrictFilter", "dashboardDistrictFilter", "environmentDistrict", "mapDistrictFilter"].forEach(id =>
         fillSelect(id, result.districts, "district_name", "district_id", "All Districts"));
+    setupLocationFilterGroups([
+        { region: "dashboardRegionFilter", province: "dashboardProvinceFilter", district: "dashboardDistrictFilter" },
+        { region: "trendRegionFilter", province: "trendProvinceFilter", district: "trendDistrictFilter" },
+        { region: "regionFilter", province: "provinceFilter", district: "comparisonDistrictFilter" },
+        { region: "environmentRegion", province: "environmentProvince", district: "environmentDistrict" },
+        { region: "mapRegionFilter", province: "mapProvinceFilter", district: "mapDistrictFilter" },
+    ]);
 }
 
 
@@ -440,7 +587,14 @@ async function loadProductionChart() {
             return;
         }
 
-        const mode = chartViewMode("trendScale");
+        const selectedView = document.getElementById("trendScale")?.value || "actual";
+        const mode = selectedView === "indexed" ? "indexed" : "actual";
+        const focusedRange = selectedView === "focused";
+        setText("trendFilterMessage", focusedRange
+            ? "Fluctuation view zooms the production axis from 16,000,000 to 17,000,000 tonnes in 100,000-tonne intervals. Values outside the zoom are clipped; choose Full range to see all values."
+            : mode === "indexed"
+                ? "Relative index makes year-to-year movement easier to compare when crop totals differ widely. Each line starts at 100."
+                : "Actual values show the recorded tonnes and yield in their original units.");
         charts.production = createChart("productionChart", {
             type: "line",
 
@@ -485,8 +639,13 @@ async function loadProductionChart() {
 
                 scales: {
                     y: {
-                        beginAtZero: true,
-                        title: { display: true, text: chartAxisLabel("Production (tonnes)", mode) }
+                        beginAtZero: !focusedRange,
+                        ...(focusedRange ? {
+                            min: 16000000,
+                            max: 17000000,
+                            ticks: { stepSize: 100000, callback: value => Number(value).toLocaleString("en-US") },
+                        } : {}),
+                        title: { display: true, text: focusedRange ? "Production (tonnes) · zoomed 16,000,000–17,000,000 · 100,000 intervals" : chartAxisLabel("Production (tonnes)", mode) }
                     },
                     y1: {
                         type: "linear", position: "right", beginAtZero: true, display: mode !== "indexed",
@@ -517,6 +676,8 @@ async function loadCropChart() {
         const params = new URLSearchParams();
         [["yearFilter", "year"], ["regionFilter", "region_id"], ["provinceFilter", "province_id"], ["comparisonDistrictFilter", "district_id"]]
             .forEach(([id, key]) => { const value = document.getElementById(id)?.value; if (value) params.set(key, value); });
+        const cropSearch = document.getElementById("comparisonCropSearch")?.value.trim();
+        if (cropSearch) params.set("crop_search", cropSearch);
         const filteredUrl = `/api/dashboard/filtered-crops?${params.toString()}`;
 
         const result = await fetchJSON(filteredUrl);
@@ -528,24 +689,33 @@ async function loadCropChart() {
 
         if (!result.data.length) {
             showChartError("cropChart", "No crop production records found.");
+            setText("comparisonSearchMessage", "No crop records match the current search and filters.");
+            const emptyTable = document.getElementById("comparisonTableBody");
+            if (emptyTable) emptyTable.innerHTML = '<tr><td colspan="4">No matching crop records.</td></tr>';
             return;
         }
 
         const metric = document.getElementById("comparisonMetric")?.value || "production";
         const metricLabel = metric === "yield" ? "Yield (kg/ha)" : "Production (tonnes)";
-        const metricValues = result.data.map(item => Number(metric === "yield" ? item.weighted_yield || 0 : item.total_production || 0));
+        const scale = document.getElementById("comparisonScale")?.value || "linear";
+        const chartRows = scale === "logarithmic"
+            ? result.data.filter(item => Number(metric === "yield" ? item.weighted_yield : item.total_production) > 0)
+            : result.data;
+        if (!chartRows.length) showChartError("cropChart", "No positive values are available for a logarithmic chart. The results table still shows the matching rows.");
+        setText("comparisonSearchMessage", `${cropSearch ? `Showing crops matching “${cropSearch}”. ` : `Showing ${result.data.length} crop varieties. `}${scale === "logarithmic" ? "Log scale omits zero bars from the chart; exact values remain in the table." : "Choose logarithmic scale to inspect smaller totals alongside larger crops."}`);
+        const metricValues = chartRows.map(item => Number(metric === "yield" ? item.weighted_yield : item.total_production));
 
-        charts.crops = createChart("cropChart", {
+        if (chartRows.length) charts.crops = createChart("cropChart", {
             type: "bar",
 
             data: {
-                labels: result.data.map(item => item.crop_name),
+                labels: chartRows.map(item => item.crop_name),
 
                 datasets: [{
                     label: metricLabel,
                     data: metricValues,
 
-                    backgroundColor: [
+                    backgroundColor: chartRows.map((_, index) => [
                         "#256b45",
                         "#398b5d",
                         "#57a879",
@@ -555,7 +725,7 @@ async function loadCropChart() {
                         "#89a994",
                         "#315c43",
                         "#b1c9b6"
-                    ],
+                    ][index % 9]),
 
                     borderRadius: 6
                 }]
@@ -573,7 +743,8 @@ async function loadCropChart() {
 
                 scales: {
                     y: {
-                        beginAtZero: true,
+                        type: scale === "logarithmic" ? "logarithmic" : "linear",
+                        beginAtZero: scale !== "logarithmic",
                         title: { display: true, text: metricLabel }
                     }
                 }
@@ -585,7 +756,7 @@ async function loadCropChart() {
             table.replaceChildren();
             result.data.forEach(item => {
                 const row = document.createElement("tr");
-                [item.crop_name, formatNumber(item.total_production), formatNumber(item.total_area), formatNumber(item.weighted_yield)].forEach(value => {
+                [item.crop_name, formatNumber(item.total_production), formatNumber(item.total_area), item.weighted_yield == null ? "—" : formatNumber(item.weighted_yield)].forEach(value => {
                     const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
                 });
                 table.appendChild(row);
@@ -603,15 +774,12 @@ async function loadCropChart() {
 // REGIONAL ANALYSIS
 // =====================================
 
-async function loadRegionalAnalysis() {
+async function loadRegionalAnalysis(filters = new URLSearchParams(), requestSequence = null) {
     try {
-        const result = await fetchJSON("/api/regional/summary");
+        const result = await fetchJSON(`/api/regional/summary?${filters.toString()}`);
+        if (requestSequence !== null && requestSequence !== mapRefreshSequence) return;
 
         const regions = result.data;
-
-        if (!regions.length) {
-            throw new Error("No regional records found.");
-        }
 
         // Calculate regional totals
 
@@ -667,6 +835,11 @@ async function loadRegionalAnalysis() {
 
                 tableBody.appendChild(row);
             });
+            if (!regions.length) {
+                const row = document.createElement("tr"), cell = document.createElement("td");
+                cell.colSpan = 6; cell.textContent = "No regional results match these filters.";
+                row.appendChild(cell); tableBody.appendChild(row);
+            }
         }
 
         // Update regional chart
@@ -677,6 +850,11 @@ async function loadRegionalAnalysis() {
             if (charts.regional) {
                 charts.regional.destroy();
                 charts.regional = null;
+            }
+
+            if (!regions.length) {
+                showChartError("regionalChart", "No regional results match these filters.");
+                return;
             }
 
             charts.regional = createChart("regionalChart", {
@@ -731,6 +909,7 @@ async function loadRegionalAnalysis() {
         console.log("Regional analysis loaded.");
 
     } catch (error) {
+        if (requestSequence !== null && requestSequence !== mapRefreshSequence) return;
         console.error("Regional analysis error:", error);
 
         setText("regionalProduction", "Unavailable");
@@ -957,6 +1136,10 @@ async function loadEnvironmentYield() {
     try {
         const result = await fetchJSON(`/api/environment-yield?${params.toString()}`);
         const rows = result.data || [];
+        const selectedYear = document.getElementById("environmentYear")?.value;
+        setText("climateMatchCoverage", rows.length
+            ? `${rows.length} matched BS year${rows.length === 1 ? "" : "s"}${selectedYear ? ` · ${selectedYear}` : ` · ${rows[0].year}–${rows[rows.length - 1].year}`}. Matched annual production and climate observations are shown below.`
+            : "No matching annual production and climate records for these filters. Only years present in both datasets can be compared.");
         if (charts.environmentYield) charts.environmentYield.destroy();
         if (!rows.length) {
             showChartError("environmentYieldChart", "No matching annual production and climate records.");
@@ -981,8 +1164,8 @@ async function loadEnvironmentYield() {
         body.replaceChildren();
         rows.forEach(item => {
             const tr = document.createElement("tr");
-            [item.year, item.yield_value, item.rainfall, item.mean_temperature, item.mean_humidity, item.solar_radiation].forEach(value => {
-                const td = document.createElement("td"); td.textContent = value == null ? "N/A" : formatNumber(value); tr.appendChild(td);
+            [item.year, item.yield_value, item.rainfall, item.mean_temperature, item.mean_humidity, item.solar_radiation].forEach((value, index) => {
+                const td = document.createElement("td"); td.textContent = value == null ? "N/A" : index === 0 ? String(value) : formatNumber(value); tr.appendChild(td);
             });
             body.appendChild(tr);
         });
@@ -1003,11 +1186,13 @@ async function loadClimateAnalysis() {
         ]);
 
         const data = summary.data;
+        const availableDistricts = analyticsFilters?.districts?.length || 77;
 
         // Summary cards
 
         setText("climateRecords", formatNumber(data.total_records));
-        setText("climateDistricts", formatNumber(data.total_districts));
+        setText("climateDistricts", `${formatNumber(data.total_districts)} / ${formatNumber(availableDistricts)}`);
+        setText("climateDistrictsNote", "districts with climate data / districts listed");
         setText("climateHumidity", data.average_humidity == null ? "N/A" : `${formatNumber(data.average_humidity)}%`);
         setText("climateSolar", data.average_solar_radiation == null ? "N/A" : formatNumber(data.average_solar_radiation));
 
@@ -1029,6 +1214,21 @@ async function loadClimateAnalysis() {
         // Yearly climate trends
 
         const yearlyData = trends.data;
+        fillDataList("climateTrendYearOptions", yearlyData, "climate_year");
+        const climateYearSearch = document.getElementById("climateTrendYearSearch");
+        const climateYearTerm = climateYearSearch?.value.trim() || "";
+        const focusedClimateYear = climateYearTerm && yearlyData.some(row => String(row.climate_year) === climateYearTerm)
+            ? climateYearTerm
+            : null;
+        const firstClimateYear = yearlyData[0]?.climate_year;
+        const latestClimateYear = yearlyData[yearlyData.length - 1]?.climate_year;
+        setText("climateYearRange", firstClimateYear && latestClimateYear ? `${firstClimateYear}–${latestClimateYear}` : "N/A");
+        setText("climateYearCount", `${yearlyData.length} recorded Gregorian years`);
+        setText("climateTrendYearMessage", !climateYearTerm
+            ? "Climate trend charts use Gregorian years (AD). Search a year to highlight it across the climate charts."
+            : focusedClimateYear
+                ? `Highlighted ${focusedClimateYear} AD across the climate trend charts.`
+                : `No climate trend year matches “${climateYearTerm}”. Choose a year from the suggestions.`);
 
         if (!yearlyData.length) {
             showChartError(
@@ -1045,6 +1245,7 @@ async function loadClimateAnalysis() {
 
             const years = yearlyData.map(item => item.climate_year);
             const mode = chartViewMode("climateTrendScale");
+            const pointRadius = yearlyData.map(item => focusedClimateYear && String(item.climate_year) === String(focusedClimateYear) ? 7 : 3);
 
             if (charts.climateRainfall) {
                 charts.climateRainfall.destroy();
@@ -1071,7 +1272,9 @@ async function loadClimateAnalysis() {
                             backgroundColor: "rgba(57,139,206,0.12)",
                             fill: true,
                             tension: 0.35,
-                            borderWidth: 3
+                            borderWidth: 3,
+                            pointRadius,
+                            pointBackgroundColor: pointRadius.map(radius => radius > 3 ? "#d88a2b" : "#398bce")
                         }]
                     },
 
@@ -1118,7 +1321,9 @@ async function loadClimateAnalysis() {
                             backgroundColor: "rgba(229,139,69,0.12)",
                             fill: true,
                             tension: 0.35,
-                            borderWidth: 3
+                            borderWidth: 3,
+                            pointRadius,
+                            pointBackgroundColor: pointRadius.map(radius => radius > 3 ? "#d88a2b" : "#e58b45")
                         }]
                     },
 
@@ -1138,8 +1343,8 @@ async function loadClimateAnalysis() {
                 }
             );
 
-            createClimateFactorChart("climateHumidityChart", "Average Humidity (%)", yearlyData, "average_humidity", "#7858a6");
-            createClimateFactorChart("climateSolarChart", "Solar Radiation", yearlyData, "average_solar_radiation", "#d2a52b");
+            createClimateFactorChart("climateHumidityChart", "Average Humidity (%)", yearlyData, "average_humidity", "#7858a6", focusedClimateYear);
+            createClimateFactorChart("climateSolarChart", "Solar Radiation", yearlyData, "average_solar_radiation", "#d2a52b", focusedClimateYear);
         }
 
 
@@ -1291,7 +1496,7 @@ async function loadClimateAnalysis() {
     }
 }
 
-function createClimateFactorChart(canvasId, label, rows, key, color) {
+function createClimateFactorChart(canvasId, label, rows, key, color, focusedYear = null) {
     const mode = chartViewMode("climateTrendScale");
     const existingKey = canvasId === "climateHumidityChart" ? "climateHumidityChart" : "climateSolarChart";
     if (charts[existingKey]) charts[existingKey].destroy();
@@ -1300,6 +1505,8 @@ function createClimateFactorChart(canvasId, label, rows, key, color) {
         data: { labels: rows.map(item => item.climate_year), datasets: [{
             label: chartSeriesLabel(label, mode), data: chartSeriesValues(rows.map(item => item[key] == null ? null : Number(item[key])), mode),
             borderColor: color, backgroundColor: `${color}22`, fill: true, tension: 0.3, borderWidth: 3,
+            pointRadius: rows.map(item => focusedYear && String(item.climate_year) === String(focusedYear) ? 7 : 3),
+            pointBackgroundColor: rows.map(item => focusedYear && String(item.climate_year) === String(focusedYear) ? "#d88a2b" : color),
         }] },
         options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, title: { display: true, text: chartAxisLabel(label, mode) } } } },
     });
@@ -1310,11 +1517,15 @@ function createClimateFactorChart(canvasId, label, rows, key, color) {
 
 async function loadDistrictFilters() {
     const result = await fetchJSON("/api/districts/filters");
+    analyticsFilters = result;
     fillSelect("districtCropFilter", result.crops, "crop_name", "crop_id", "All Crops");
     fillSelect("districtYearFilter", result.years, "production_year", "production_year", "All Years");
     fillSelect("districtRegionFilter", result.regions, "region_name", "region_id", "All Ecological Regions");
     fillSelect("districtProvinceFilter", result.provinces, "province_name", "province_id", "All Provinces");
     fillSelect("districtSelectFilter", result.districts, "district_name", "district_id", "All Districts");
+    setupLocationFilterGroups([
+        { region: "districtRegionFilter", province: "districtProvinceFilter", district: "districtSelectFilter" },
+    ]);
 }
 
 
@@ -1560,7 +1771,10 @@ function applyQuerySelection(pairs) {
     pairs.forEach(([key, id]) => {
         const value = query.get(key);
         const select = document.getElementById(id);
-        if (value && select && [...select.options].some(option => option.value === value)) select.value = value;
+        if (value && select && [...select.options].some(option => option.value === value)) {
+            select.value = value;
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+        }
     });
 }
 
@@ -1614,34 +1828,39 @@ async function initializePage() {
             ["dashboardCropFilter", "dashboardYearFilter", "dashboardRegionFilter", "dashboardProvinceFilter", "dashboardDistrictFilter", "dashboardTrendScale"].forEach(id => document.getElementById(id)?.addEventListener("change", loadDashboardAnalysis));
             document.getElementById("dashboardReset")?.addEventListener("click", () => {
                 ["dashboardCropFilter", "dashboardYearFilter", "dashboardRegionFilter", "dashboardProvinceFilter", "dashboardDistrictFilter"].forEach(id => { const select = document.getElementById(id); if (select) select.value = ""; });
+                document.getElementById("dashboardRegionFilter")?.dispatchEvent(new Event("change", { bubbles: true }));
                 loadDashboardAnalysis();
             });
         } else if (currentPage === "regional") {
-            await Promise.all([loadRegionalAnalysis(), loadProvinceAnalysis(), loadFilters()]);
+            await loadFilters();
             await initializeNepalMap();
-            ["mapCropFilter", "mapYearFilter", "mapProvinceFilter", "mapMetricFilter"].forEach(id => document.getElementById(id)?.addEventListener("change", updateNepalMap));
+            ["mapCropFilter", "mapYearFilter", "mapRegionFilter", "mapProvinceFilter", "mapDistrictFilter", "mapMetricFilter"].forEach(id => document.getElementById(id)?.addEventListener("change", updateNepalMap));
             document.getElementById("mapCsvButton")?.addEventListener("click", () => downloadCsv("districts", currentMapFilters()));
         } else if (currentPage === "trends") {
             await loadFilters();
             applyQuerySelection([["crop_id", "cropFilter"], ["region_id", "trendRegionFilter"], ["province_id", "trendProvinceFilter"], ["district_id", "trendDistrictFilter"]]);
-            await loadProductionChart();
+            await Promise.all([loadProductionChart(), loadDataCoverage()]);
             ["cropFilter", "trendRegionFilter", "trendProvinceFilter", "trendDistrictFilter", "trendStartYear", "trendEndYear", "trendScale"].forEach(id => document.getElementById(id)?.addEventListener("change", loadProductionChart));
+            bindYearSearch("trendYearSearch", ["trendEndYear"], "trendEndYear", "trendYearSearchMessage");
         } else if (currentPage === "comparison") {
             await loadFilters();
             applyQuerySelection([["year", "yearFilter"], ["region_id", "regionFilter"], ["province_id", "provinceFilter"], ["district_id", "comparisonDistrictFilter"]]);
-            await loadCropChart();
+            await Promise.all([loadCropChart(), loadDataCoverage()]);
             ["yearFilter", "regionFilter", "provinceFilter", "comparisonDistrictFilter"].forEach(id => document.getElementById(id)?.addEventListener("change", loadCropChart));
-            document.getElementById("comparisonMetric")?.addEventListener("change", loadCropChart);
+            ["comparisonMetric", "comparisonScale"].forEach(id => document.getElementById(id)?.addEventListener("change", loadCropChart));
+            let cropSearchTimer;
+            document.getElementById("comparisonCropSearch")?.addEventListener("input", () => {
+                clearTimeout(cropSearchTimer);
+                cropSearchTimer = setTimeout(loadCropChart, 200);
+            });
             document.getElementById("comparisonCsvButton")?.addEventListener("click", () => {
                 const params = new URLSearchParams();
                 [["yearFilter", "year"], ["regionFilter", "region_id"], ["provinceFilter", "province_id"], ["comparisonDistrictFilter", "district_id"]]
                     .forEach(([id, key]) => { const value = document.getElementById(id)?.value; if (value) params.set(key, value); });
+                const cropSearch = document.getElementById("comparisonCropSearch")?.value.trim();
+                if (cropSearch) params.set("crop_search", cropSearch);
                 downloadCsv("crops", params);
             });
-        } else if (currentPage === "statistics") {
-            await loadSummary();
-            await Promise.all([loadStatisticsTrend(), loadStatisticsCropChart()]);
-            document.getElementById("statisticsTrendScale")?.addEventListener("change", loadStatisticsTrend);
         } else if (currentPage === "prediction") {
             await loadPredictionFilters();
             applyQuerySelection([["crop_id", "predictionCrop"], ["region_id", "predictionRegion"], ["province_id", "predictionProvince"], ["district_id", "predictionDistrict"]]);
@@ -1658,6 +1877,7 @@ async function initializePage() {
             ["districtCropFilter", "districtYearFilter", "districtRegionFilter", "districtProvinceFilter", "districtSelectFilter"].forEach(id => document.getElementById(id)?.addEventListener("change", loadDistrictAnalysis));
             document.getElementById("districtResetButton")?.addEventListener("click", () => {
                 ["districtCropFilter", "districtYearFilter", "districtRegionFilter", "districtProvinceFilter", "districtSelectFilter"].forEach(id => { const select = document.getElementById(id); if (select) select.value = ""; });
+                document.getElementById("districtRegionFilter")?.dispatchEvent(new Event("change", { bubbles: true }));
                 loadDistrictAnalysis();
             });
             document.getElementById("districtCsvButton")?.addEventListener("click", () => {
@@ -1672,6 +1892,15 @@ async function initializePage() {
             await loadEnvironmentYield();
             ["environmentCrop", "environmentYear", "environmentRegion", "environmentProvince", "environmentDistrict", "environmentTrendScale"].forEach(id => document.getElementById(id)?.addEventListener("change", loadEnvironmentYield));
             document.getElementById("climateTrendScale")?.addEventListener("change", loadClimateAnalysis);
+            bindYearSearch("climateMatchYearSearch", ["environmentYear"], "environmentYear", "climateMatchCoverage");
+            const climateYearSearch = document.getElementById("climateTrendYearSearch");
+            climateYearSearch?.addEventListener("change", loadClimateAnalysis);
+            climateYearSearch?.addEventListener("keydown", event => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    loadClimateAnalysis();
+                }
+            });
             document.getElementById("environmentCsvButton")?.addEventListener("click", () => {
                 const params = new URLSearchParams();
                 [["environmentCrop", "crop_id"], ["environmentYear", "year"], ["environmentRegion", "region_id"], ["environmentProvince", "province_id"], ["environmentDistrict", "district_id"]]
@@ -1693,190 +1922,90 @@ async function initializePage() {
 }
 
 /* =====================================
-   STATISTICS PAGE
+   PRODUCTION DATA COVERAGE
 ===================================== */
 
-async function loadStatisticsTrend() {
+async function loadDataCoverage() {
     try {
-        const result = await fetchJSON(
-            "/api/dashboard/filtered-trend"
-        );
+        const result = await fetchJSON("/api/statistics/coverage");
+        const summary = result.summary || {};
+        const years = result.years || [];
+        const regions = result.regions || [];
+        const listedDistricts = summary.total_districts || analyticsFilters?.districts?.length || 77;
 
-        if (charts.statisticsTrend) {
-            charts.statisticsTrend.destroy();
-            charts.statisticsTrend = null;
-        }
+        setText("coverageRecords", formatNumber(summary.total_records));
+        setText("coverageYears", summary.first_year && summary.latest_year
+            ? `${summary.first_year}–${summary.latest_year}`
+            : "N/A");
+        setText("coverageYearCount", `${formatNumber(summary.total_years)} Nepali agricultural years (BS)`);
+        setText("totalCrops", formatNumber(summary.total_crops));
+        setText("coverageDistricts", `${formatNumber(summary.districts_with_records)} / ${formatNumber(listedDistricts)}`);
 
-        if (!result.data || result.data.length === 0) {
-            showChartError(
-                "statisticsTrendChart",
-                "No annual production records found."
-            );
-            return;
-        }
-
-        const mode = chartViewMode("statisticsTrendScale");
-        charts.statisticsTrend = createChart(
-            "statisticsTrendChart",
-            {
-                type: "line",
-
-                data: {
-                    labels: result.data.map(
-                        item => item.production_year
-                    ),
-
-                    datasets: [{
-                        label: chartSeriesLabel("Total production (tonnes)", mode),
-
-                        data: chartSeriesValues(result.data.map(
-                            item => Number(item.total_production || 0)
-                        ), mode),
-
-                        borderColor: "#23834e",
-                        backgroundColor: "rgba(35,131,78,0.12)",
-                        fill: true,
-                        tension: 0.35,
-                        borderWidth: 3,
-                        pointRadius: 4
-                    }]
-                },
-
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-
-                    plugins: {
-                        legend: {
-                            display: true
-                        }
-                    },
-
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            title: {
-                                display: true,
-                                text: chartAxisLabel("Production (tonnes)", mode)
-                            }
-                        },
-
-                        x: {
-                            title: {
-                                display: true,
-                                text: "Production Year"
-                            }
-                        }
-                    }
-                }
-            }
-        );
-
-    } catch (error) {
-        console.error("Statistics trend error:", error);
-
-        showChartError(
-            "statisticsTrendChart",
-            "Unable to load annual production statistics."
-        );
-    }
-}
-
-
-async function loadStatisticsCropChart() {
-    try {
-        const result = await fetchJSON(
-            "/api/dashboard/filtered-crops"
-        );
-
-        if (charts.statisticsCrops) {
-            charts.statisticsCrops.destroy();
-            charts.statisticsCrops = null;
-        }
-
-        if (!result.data || result.data.length === 0) {
-            showChartError(
-                "statisticsCropChart",
-                "No crop statistics found."
-            );
-            return;
-        }
-
-        charts.statisticsCrops = createChart(
-            "statisticsCropChart",
-            {
+        if (charts.dataCoverage) charts.dataCoverage.destroy();
+        if (years.length) {
+            charts.dataCoverage = createChart("productionCoverageChart", {
                 type: "bar",
-
                 data: {
-                    labels: result.data.map(
-                        item => item.crop_name
-                    ),
-
+                    labels: years.map(row => row.production_year),
                     datasets: [{
-                        label: "Production (Tonnes)",
-
-                        data: result.data.map(
-                            item => Number(item.total_production || 0)
-                        ),
-
-                        backgroundColor: [
-                            "#256b45",
-                            "#398b5d",
-                            "#57a879",
-                            "#78bd92",
-                            "#a0d0ae",
-                            "#4b8261",
-                            "#89a994",
-                            "#315c43",
-                            "#b1c9b6"
-                        ],
-
-                        borderRadius: 6
-                    }]
+                        label: "Annual production records",
+                        data: years.map(row => Number(row.total_records || 0)),
+                        backgroundColor: "#398b5d",
+                        borderRadius: 6,
+                    }],
                 },
-
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
-
-                    plugins: {
-                        legend: {
-                            display: false
-                        }
-                    },
-
+                    plugins: { legend: { display: false } },
                     scales: {
-                        y: {
-                            beginAtZero: true,
+                        y: { beginAtZero: true, title: { display: true, text: "Number of records" } },
+                        x: { title: { display: true, text: "Agricultural year (BS)" } },
+                    },
+                },
+            });
+        } else {
+            showChartError("productionCoverageChart", "No annual production records are available.");
+        }
 
-                            title: {
-                                display: true,
-                                text: "Production (Tonnes)"
-                            }
-                        },
-
-                        x: {
-                            ticks: {
-                                autoSkip: false,
-                                maxRotation: 45,
-                                minRotation: 0
-                            }
-                        }
-                    }
-                }
+        const body = document.getElementById("regionCoverageBody");
+        if (body) {
+            body.replaceChildren();
+            regions.forEach(region => {
+                const row = document.createElement("tr");
+                const yearRange = region.first_year && region.latest_year
+                    ? `${region.first_year}–${region.latest_year}`
+                    : "—";
+                [
+                    region.region_name,
+                    `${formatNumber(region.districts_with_records)} / ${formatNumber(region.districts_total)}`,
+                    formatNumber(region.total_crops),
+                    formatNumber(region.total_records),
+                    yearRange,
+                ].forEach(value => {
+                    const cell = document.createElement("td");
+                    cell.textContent = value;
+                    row.appendChild(cell);
+                });
+                body.appendChild(row);
+            });
+            if (!regions.length) {
+                const row = document.createElement("tr");
+                const cell = document.createElement("td");
+                cell.colSpan = 5;
+                cell.textContent = "No regional coverage records are available.";
+                row.appendChild(cell);
+                body.appendChild(row);
             }
-        );
-
+        }
     } catch (error) {
-        console.error("Statistics crop error:", error);
-
-        showChartError(
-            "statisticsCropChart",
-            "Unable to load crop production statistics."
-        );
+        console.error("Dataset coverage error:", error);
+        ["coverageRecords", "coverageYears", "coverageYearCount", "totalCrops", "coverageDistricts"].forEach(id => setText(id, "Unavailable"));
+        showChartError("productionCoverageChart", "Unable to load dataset coverage.");
+        const body = document.getElementById("regionCoverageBody");
+        if (body) body.innerHTML = '<tr><td colspan="5">Unable to load regional coverage.</td></tr>';
     }
 }
-
 
 // =====================================
 // START APPLICATION
