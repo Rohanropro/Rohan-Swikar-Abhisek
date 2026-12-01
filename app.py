@@ -231,13 +231,16 @@ def portal_page():
 def dashboard_page():
     return render_template("index.html", page="dashboard")
 
+@app.route("/statistics")
+def statistics_redirect():
+    return redirect("/trends", code=302)
+
 @app.route("/<page>")
 def content_page(page):
     allowed = {
         "dashboard",
         "trends",
         "comparison",
-        "statistics",
         "prediction",
         "climate",
         "regional",
@@ -310,6 +313,48 @@ def dashboard_summary():
             FROM productionrecord
         """, one=True)
         return jsonify({"status": "success", "data": data})
+    except DB_ERRORS as error:
+        return api_error(error)
+
+
+@app.route("/api/statistics/coverage")
+def statistics_coverage():
+    try:
+        summary = query_db("""
+            SELECT COUNT(*) AS total_records,
+                   COUNT(DISTINCT agricultural_year) AS total_years,
+                   MIN(agricultural_year) AS first_year,
+                   MAX(agricultural_year) AS latest_year,
+                   COUNT(DISTINCT crop_id) AS total_crops,
+                   COUNT(DISTINCT district_id) AS districts_with_records
+            FROM productionrecord
+        """, one=True)
+        district_total = query_db("SELECT COUNT(*) AS total_districts FROM district", one=True)
+        yearly = query_db("""
+            SELECT agricultural_year AS production_year,
+                   COUNT(*) AS total_records,
+                   COUNT(DISTINCT crop_id) AS total_crops,
+                   COUNT(DISTINCT district_id) AS total_districts
+            FROM productionrecord
+            GROUP BY agricultural_year
+            ORDER BY agricultural_year
+        """)
+        regions = query_db("""
+            SELECT r.region_id,r.region_name,
+                   COUNT(DISTINCT d.district_id) AS districts_total,
+                   COUNT(DISTINCT CASE WHEN p.production_id IS NOT NULL THEN d.district_id END) AS districts_with_records,
+                   COUNT(DISTINCT p.crop_id) AS total_crops,
+                   COUNT(p.production_id) AS total_records,
+                   MIN(p.agricultural_year) AS first_year,
+                   MAX(p.agricultural_year) AS latest_year
+            FROM ecologicalregion r
+            LEFT JOIN district d ON d.region_id=r.region_id
+            LEFT JOIN productionrecord p ON p.district_id=d.district_id
+            GROUP BY r.region_id,r.region_name
+            ORDER BY r.region_id
+        """)
+        summary["total_districts"] = district_total["total_districts"]
+        return jsonify({"status": "success", "summary": summary, "years": yearly, "regions": regions})
     except DB_ERRORS as error:
         return api_error(error)
 
@@ -454,6 +499,7 @@ def filtered_crops():
         region_id = request.args.get("region_id", type=int)
         province_id = request.args.get("province_id", type=int)
         district_id = request.args.get("district_id", type=int)
+        crop_search = request.args.get("crop_search", "").strip()[:80]
         sql = """
             SELECT c.crop_name, SUM(p.production_mt) AS total_production,
                    SUM(p.area_ha) AS total_area,
@@ -475,6 +521,9 @@ def filtered_crops():
         if district_id is not None:
             conditions.append("d.district_id=%s")
             params.append(district_id)
+        if crop_search:
+            conditions.append("LOWER(c.crop_name) LIKE LOWER(%s)")
+            params.append(f"%{crop_search}%")
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)
         sql += " GROUP BY c.crop_id,c.crop_name ORDER BY total_production DESC"
@@ -485,6 +534,19 @@ def filtered_crops():
 @app.route("/api/regional/summary")
 def regional_summary():
     try:
+        conditions, params = [], []
+        for query_name, sql_name in (
+            ("crop_id", "p.crop_id"), ("year", "p.agricultural_year"),
+            ("region_id", "d.region_id"), ("province_id", "d.province_id"),
+            ("district_id", "d.district_id"),
+        ):
+            raw = request.args.get(query_name, "").strip()
+            if raw:
+                if query_name in {"crop_id", "region_id", "province_id", "district_id"} and not raw.isdigit():
+                    return jsonify({"status": "error", "message": "Invalid regional filter."}), 400
+                conditions.append(sql_name + "=%s")
+                params.append(raw if query_name == "year" else int(raw))
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
         data = query_db("""
             SELECT r.region_id, r.region_name,
                    COUNT(DISTINCT d.district_id) AS total_districts,
@@ -496,9 +558,10 @@ def regional_summary():
             FROM ecologicalregion r
             LEFT JOIN district d ON d.region_id=r.region_id
             LEFT JOIN productionrecord p ON p.district_id=d.district_id
+            {where}
             GROUP BY r.region_id,r.region_name
             ORDER BY r.region_id
-        """)
+        """.format(where=where), params)
         return jsonify({"status": "success", "data": data})
     except DB_ERRORS as error:
         return api_error(error)
@@ -507,6 +570,19 @@ def regional_summary():
 @app.route("/api/provinces/summary")
 def province_summary():
     try:
+        conditions, params = [], []
+        for query_name, sql_name in (
+            ("crop_id", "p.crop_id"), ("year", "p.agricultural_year"),
+            ("region_id", "d.region_id"), ("province_id", "d.province_id"),
+            ("district_id", "d.district_id"),
+        ):
+            raw = request.args.get(query_name, "").strip()
+            if raw:
+                if query_name in {"crop_id", "region_id", "province_id", "district_id"} and not raw.isdigit():
+                    return jsonify({"status": "error", "message": "Invalid regional filter."}), 400
+                conditions.append(sql_name + "=%s")
+                params.append(raw if query_name == "year" else int(raw))
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
         data = query_db("""
             SELECT pr.province_id,pr.province_name,
                    COUNT(DISTINCT d.district_id) AS total_districts,
@@ -518,9 +594,10 @@ def province_summary():
             FROM province pr
             LEFT JOIN district d ON d.province_id=pr.province_id
             LEFT JOIN productionrecord p ON p.district_id=d.district_id
+            {where}
             GROUP BY pr.province_id,pr.province_name
             ORDER BY pr.province_id
-        """)
+        """.format(where=where), params)
         return jsonify({"status": "success", "data": data})
     except DB_ERRORS as error:
         return api_error(error)
@@ -798,6 +875,7 @@ def export_csv():
 
     try:
         crop_id = optional_id("crop_id") if report in {"districts", "environment"} else None
+        crop_search = request.args.get("crop_search", "").strip()[:80] if report == "crops" else ""
         region_id = optional_id("region_id")
         province_id = optional_id("province_id")
         district_id = optional_id("district_id")
@@ -837,6 +915,9 @@ def export_csv():
             if district_id is not None:
                 conditions.append("d.district_id=%s")
                 params.append(district_id)
+            if report == "crops" and crop_search:
+                conditions.append("LOWER(c.crop_name) LIKE LOWER(%s)")
+                params.append(f"%{crop_search}%")
             where = " WHERE " + " AND ".join(conditions) if conditions else ""
             if report == "crops":
                 data = query_db(f"""
